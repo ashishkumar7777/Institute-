@@ -24,7 +24,8 @@ import {
   Eye,
   FileText,
   Loader2,
-  Receipt
+  Receipt,
+  KeyRound
 } from 'lucide-react';
 
 type ActiveModal = 'profile' | 'attendance' | 'assignment' | 'fees' | 'results' | 'library' | null;
@@ -126,6 +127,12 @@ export const StudentDashboard: React.FC = () => {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [activeReadingChapter, setActiveReadingChapter] = useState<any | null>(null);
 
+  // Change PIN States
+  const [newPin, setNewPin] = useState<string>('');
+  const [confirmPin, setConfirmPin] = useState<string>('');
+  const [isUpdatingPin, setIsUpdatingPin] = useState<boolean>(false);
+  const [pinMessage, setPinMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   const enrolledSubjects: string[] =
     (currentUser as any)?.enrolled_subjects?.length > 0
       ? (currentUser as any).enrolled_subjects
@@ -164,6 +171,55 @@ export const StudentDashboard: React.FC = () => {
   const isPaid = isLoadingFees
     ? fallbackFeeStatus === 'PAID'
     : feeHistory.some((f) => f.fee_month === currentMonthKey && f.status === 'PAID');
+
+  const closeActiveModal = () => {
+    setActiveModal(null);
+    setNewPin('');
+    setConfirmPin('');
+    setPinMessage(null);
+  };
+
+  const handleUpdateStudentPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinMessage(null);
+
+    if (!/^\d{6}$/.test(newPin.trim())) {
+      setPinMessage({ type: 'error', text: 'Please enter a valid 6-digit numeric PIN.' });
+      return;
+    }
+
+    if (newPin.trim() !== confirmPin.trim()) {
+      setPinMessage({ type: 'error', text: 'New PIN and Confirm PIN do not match.' });
+      return;
+    }
+
+    if (!currentUser?.id) {
+      setPinMessage({ type: 'error', text: 'User session not found. Please log in again.' });
+      return;
+    }
+
+    setIsUpdatingPin(true);
+    try {
+      const { error } = await supabase.rpc('update_student_credentials', {
+        p_user_id: currentUser.id,
+        p_new_phone: studentPhone,
+        p_new_pin: newPin.trim(),
+      });
+
+      if (error) throw error;
+
+      setPinMessage({ type: 'success', text: 'Login PIN updated successfully!' });
+      setNewPin('');
+      setConfirmPin('');
+    } catch (err: any) {
+      setPinMessage({
+        type: 'error',
+        text: err?.message || 'Could not update PIN. Please contact institute admin.',
+      });
+    } finally {
+      setIsUpdatingPin(false);
+    }
+  };
 
   useEffect(() => {
     if (enrolledSubjects.length > 0 && !enrolledSubjects.includes(selectedSubject)) {
@@ -342,12 +398,15 @@ export const StudentDashboard: React.FC = () => {
     },
     {
       id: 'profile',
-      title: 'Profile',
-      subtitle: studentClass ? `${studentClass} Class • Subjects` : 'Enrolled Subjects',
+      title: 'Profile & PIN',
+      subtitle: studentClass ? `${studentClass} Class • Security` : 'Profile & Change PIN',
       icon: UserIcon,
       iconBg: 'bg-indigo-100 text-indigo-600',
       cardBg: 'bg-indigo-50/60 border-indigo-100',
-      action: () => setActiveModal('profile'),
+      action: () => {
+        setPinMessage(null);
+        setActiveModal('profile');
+      },
     },
   ];
 
@@ -451,7 +510,7 @@ export const StudentDashboard: React.FC = () => {
         {/* Bottom Navigation */}
         <div className="border-t border-slate-100 bg-white/95 backdrop-blur px-6 py-2.5 flex items-center justify-between fixed bottom-0 max-w-md w-full z-10 shadow-lg">
           <button 
-            onClick={() => setActiveModal(null)}
+            onClick={closeActiveModal}
             className="flex flex-col items-center gap-1 text-blue-600 font-medium"
           >
             <Home className="w-5 h-5" />
@@ -480,7 +539,7 @@ export const StudentDashboard: React.FC = () => {
                   <span>
                     {activeModal === 'library' && 'Syllabus & E-Library'}
                     {activeModal === 'fees' && 'Fees Status & History'}
-                    {activeModal === 'profile' && 'Student Profile'}
+                    {activeModal === 'profile' && 'Student Profile & PIN'}
                     {activeModal === 'attendance' && 'Daily Attendance Calendar'}
                     {activeModal === 'assignment' && 'Assigned Homework'}
                     {activeModal === 'results' && 'Academic Performance & Rankings'}
@@ -492,7 +551,7 @@ export const StudentDashboard: React.FC = () => {
                   )}
                 </h3>
                 <button
-                  onClick={() => setActiveModal(null)}
+                  onClick={closeActiveModal}
                   className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200"
                 >
                   <X className="w-4 h-4" />
@@ -578,7 +637,7 @@ export const StudentDashboard: React.FC = () => {
                 </div>
               )}
 
-              {/* 2. PROFILE */}
+              {/* 2. PROFILE & CHANGE PIN */}
               {activeModal === 'profile' && (
                 <div className="space-y-4 text-sm">
                   <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl">
@@ -597,6 +656,7 @@ export const StudentDashboard: React.FC = () => {
                       <p className="text-xs text-slate-500">Phone: {studentPhone}</p>
                     </div>
                   </div>
+
                   <div className="p-3 bg-slate-50 rounded-xl text-xs space-y-1.5">
                     <div className="flex justify-between">
                       <span className="font-bold text-slate-700">Enrolled Subjects:</span>
@@ -607,6 +667,61 @@ export const StudentDashboard: React.FC = () => {
                       <span className="text-purple-700 font-bold">₹{monthlyFeeAmount.toLocaleString('en-IN')}/mo</span>
                     </div>
                   </div>
+
+                  <form
+                    onSubmit={handleUpdateStudentPin}
+                    className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-indigo-600" /> Change Login PIN (6 Digits)
+                      </span>
+                      <span className="text-[10px] text-indigo-600 font-semibold">Security</span>
+                    </div>
+
+                    {pinMessage && (
+                      <div
+                        className={`p-2 rounded-xl text-[11px] font-semibold ${
+                          pinMessage.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                        }`}
+                      >
+                        {pinMessage.text}
+                      </div>
+                    )}
+
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Enter New 6-Digit PIN"
+                      value={newPin}
+                      onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:border-indigo-500"
+                      required
+                    />
+
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Confirm New 6-Digit PIN"
+                      value={confirmPin}
+                      onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ''))}
+                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:border-indigo-500"
+                      required
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={isUpdatingPin}
+                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white rounded-xl font-bold flex items-center justify-center gap-1.5 transition"
+                    >
+                      {isUpdatingPin && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{isUpdatingPin ? 'Updating PIN...' : 'Update Login PIN'}</span>
+                    </button>
+                  </form>
                 </div>
               )}
 
@@ -881,3 +996,5 @@ export const StudentDashboard: React.FC = () => {
     </div>
   );
 };
+
+export default StudentDashboard;
