@@ -27,7 +27,8 @@ import {
   XCircle,
   Check,
   Search,
-  BellRing
+  BellRing,
+  KeyRound
 } from 'lucide-react';
 
 type OwnerModal = 'fees' | 'teachers' | 'students' | 'notices' | 'settings' | 'directory' | null;
@@ -128,6 +129,14 @@ export const OwnerDashboard: React.FC = () => {
   const [instituteName, setInstituteName] = useState<string>(currentInstitute.name);
   const [isSavingSettings, setIsSavingSettings] = useState<boolean>(false);
 
+  // Owner Self PIN Update States
+  const [newPin, setNewPin] = useState<string>('');
+  const [confirmPin, setConfirmPin] = useState<string>('');
+  const [isUpdatingPin, setIsUpdatingPin] = useState<boolean>(false);
+  const [pinMessage, setPinMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const ownerPhone = currentUser?.phone || '';
+
   const [noticeTitle, setNoticeTitle] = useState('');
   const [broadcastMessage, setBroadcastMessage] = useState('');
   const [noticePriority, setNoticePriority] = useState<'normal' | 'urgent'>('normal');
@@ -140,6 +149,15 @@ export const OwnerDashboard: React.FC = () => {
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>(['Mathematics']);
   const [customMonthlyFee, setCustomMonthlyFee] = useState<string>('1500');
   const [admissionFeeStatus, setAdmissionFeeStatus] = useState<'PAID' | 'UNPAID'>('UNPAID');
+
+  const closeActiveModal = () => {
+    handleCancelEditStudent();
+    handleResetTeacherForm();
+    setNewPin('');
+    setConfirmPin('');
+    setPinMessage(null);
+    setActiveModal(null);
+  };
 
   const loadStudentsAndFees = async () => {
     setIsLoadingStudents(true);
@@ -216,11 +234,53 @@ export const OwnerDashboard: React.FC = () => {
       setOwnerDisplayName(ownerDisplayName.trim());
       
       alert('Institute settings saved successfully!');
-      setActiveModal(null);
+      closeActiveModal();
     } catch (err: any) {
       alert('Failed to save settings: ' + err.message);
     } finally {
       setIsSavingSettings(false);
+    }
+  };
+
+  const handleUpdateOwnerPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinMessage(null);
+
+    if (!/^\d{6}$/.test(newPin.trim())) {
+      setPinMessage({ type: 'error', text: 'Please enter a valid 6-digit numeric PIN.' });
+      return;
+    }
+
+    if (newPin.trim() !== confirmPin.trim()) {
+      setPinMessage({ type: 'error', text: 'New PIN and Confirm PIN do not match.' });
+      return;
+    }
+
+    if (!currentUser?.id) {
+      setPinMessage({ type: 'error', text: 'User session not found. Please log in again.' });
+      return;
+    }
+
+    setIsUpdatingPin(true);
+    try {
+      const { error } = await supabase.rpc('update_student_credentials', {
+        p_user_id: currentUser.id,
+        p_new_phone: ownerPhone,
+        p_new_pin: newPin.trim(),
+      });
+
+      if (error) throw error;
+
+      setPinMessage({ type: 'success', text: 'Login PIN updated successfully!' });
+      setNewPin('');
+      setConfirmPin('');
+    } catch (err: any) {
+      setPinMessage({
+        type: 'error',
+        text: err?.message || 'Could not update PIN. Please check credentials.',
+      });
+    } finally {
+      setIsUpdatingPin(false);
     }
   };
 
@@ -350,7 +410,7 @@ export const OwnerDashboard: React.FC = () => {
     if (!noticeTitle.trim() || !broadcastMessage.trim()) { alert('Enter headline and details.'); return; }
     addNotice(noticeTitle, broadcastMessage, noticePriority);
     alert('Notice published successfully!');
-    setNoticeTitle(''); setBroadcastMessage(''); setActiveModal(null);
+    setNoticeTitle(''); setBroadcastMessage(''); closeActiveModal();
   };
 
   const handleResetTeacherForm = () => {
@@ -460,7 +520,7 @@ export const OwnerDashboard: React.FC = () => {
     { id: 'students', title: 'Student Roster', subtitle: `${students.length} Enrolled students`, icon: GraduationCap, iconBg: 'bg-blue-100 text-blue-600', cardBg: 'bg-blue-50/60 border-blue-100', action: () => setActiveModal('students') },
     { id: 'notices', title: 'Broadcast Notice', subtitle: 'Push alert to all portals', icon: Megaphone, iconBg: 'bg-amber-100 text-amber-600', cardBg: 'bg-amber-50/60 border-amber-100', action: () => setActiveModal('notices') },
     { id: 'directory', title: 'Student 360° Profile', subtitle: 'Search, Ledger & Tests', icon: Search, iconBg: 'bg-cyan-100 text-cyan-600', cardBg: 'bg-cyan-50/60 border-cyan-100', action: () => { setSearchQuery(''); setDirectoryStatusFilter('ALL'); setActiveModal('directory'); } },
-    { id: 'settings', title: 'Institute Settings', subtitle: 'Name & Owner Settings', icon: Settings, iconBg: 'bg-slate-200 text-slate-700', cardBg: 'bg-slate-50 border-slate-200', action: () => setActiveModal('settings') },
+    { id: 'settings', title: 'Institute & PIN', subtitle: 'Name & Change Owner PIN', icon: Settings, iconBg: 'bg-slate-200 text-slate-700', cardBg: 'bg-slate-50 border-slate-200', action: () => { setPinMessage(null); setActiveModal('settings'); } },
   ];
 
   return (
@@ -493,9 +553,17 @@ export const OwnerDashboard: React.FC = () => {
               >
                 <LogOut className="w-4 h-4" />
               </button>
-              <div className="w-10 h-10 rounded-full border-2 border-purple-300 overflow-hidden bg-white/20 flex items-center justify-center font-bold text-white shadow">
+              <button
+                type="button"
+                onClick={() => {
+                  setPinMessage(null);
+                  setActiveModal('settings');
+                }}
+                title="Institute & Change PIN"
+                className="w-10 h-10 rounded-full border-2 border-purple-300 overflow-hidden bg-white/20 hover:bg-white/30 flex items-center justify-center font-bold text-white shadow transition"
+              >
                 {getInitials(ownerDisplayName)}
-              </div>
+              </button>
             </div>
           </div>
 
@@ -560,7 +628,7 @@ export const OwnerDashboard: React.FC = () => {
         {/* Bottom Navigation */}
         <div className="border-t border-slate-100 bg-white/95 backdrop-blur px-8 py-2.5 flex items-center justify-between fixed bottom-0 max-w-md w-full z-10 shadow-lg">
           <button
-            onClick={() => setActiveModal(null)}
+            onClick={closeActiveModal}
             className="flex flex-col items-center gap-1 text-purple-600 font-medium"
           >
             <Home className="w-5 h-5" />
@@ -584,7 +652,10 @@ export const OwnerDashboard: React.FC = () => {
             <span className="text-[10px]">Faculty</span>
           </button>
           <button
-            onClick={() => setActiveModal('settings')}
+            onClick={() => {
+              setPinMessage(null);
+              setActiveModal('settings');
+            }}
             className="flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600"
           >
             <Settings className="w-5 h-5" />
@@ -602,15 +673,11 @@ export const OwnerDashboard: React.FC = () => {
                   {activeModal === 'teachers' && 'Faculty Roster & Batches'}
                   {activeModal === 'students' && 'Student Admissions'}
                   {activeModal === 'notices' && 'Institute Broadcast'}
-                  {activeModal === 'settings' && 'Institute Settings'}
+                  {activeModal === 'settings' && 'Institute Settings & PIN'}
                   {activeModal === 'directory' && 'Student Directory & Search'}
                 </h3>
                 <button
-                  onClick={() => {
-                    handleCancelEditStudent();
-                    handleResetTeacherForm();
-                    setActiveModal(null);
-                  }}
+                  onClick={closeActiveModal}
                   className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200"
                 >
                   <X className="w-4 h-4" />
@@ -1215,42 +1282,99 @@ export const OwnerDashboard: React.FC = () => {
                 </div>
               )}
 
-              {/* 5. INSTITUTE SETTINGS */}
+              {/* 5. INSTITUTE SETTINGS & OWNER PIN */}
               {activeModal === 'settings' && (
-                <form onSubmit={handleSaveSettings} className="space-y-4 text-xs">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Owner / Director Name</label>
-                    <input
-                      type="text"
-                      value={ownerDisplayName}
-                      onChange={(e) => setOwnerDisplayName(e.target.value)}
-                      placeholder="e.g. Ashish Kumar"
-                      className="w-full p-2.5 rounded-xl border border-slate-200 font-bold text-slate-800 focus:outline-none focus:border-indigo-500"
-                      required
-                    />
-                  </div>
+                <div className="space-y-4 text-xs">
+                  <form onSubmit={handleSaveSettings} className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Owner / Director Name</label>
+                      <input
+                        type="text"
+                        value={ownerDisplayName}
+                        onChange={(e) => setOwnerDisplayName(e.target.value)}
+                        placeholder="e.g. Ashish Kumar"
+                        className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-bold text-slate-800 focus:outline-none focus:border-indigo-500"
+                        required
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Institute Name</label>
-                    <input
-                      type="text"
-                      value={instituteName}
-                      onChange={(e) => setInstituteName(e.target.value)}
-                      placeholder="e.g. Scholar's AKademy"
-                      className="w-full p-2.5 rounded-xl border border-slate-200 font-bold text-slate-800 focus:outline-none focus:border-indigo-500"
-                      required
-                    />
-                  </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Institute Name</label>
+                      <input
+                        type="text"
+                        value={instituteName}
+                        onChange={(e) => setInstituteName(e.target.value)}
+                        placeholder="e.g. Scholar's AKademy"
+                        className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-bold text-slate-800 focus:outline-none focus:border-indigo-500"
+                        required
+                      />
+                    </div>
 
-                  <button
-                    type="submit"
-                    disabled={isSavingSettings}
-                    className="w-full py-3 bg-purple-800 text-white rounded-xl font-bold shadow-md flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                    <button
+                      type="submit"
+                      disabled={isSavingSettings}
+                      className="w-full py-2.5 bg-purple-800 hover:bg-purple-900 text-white rounded-xl font-bold shadow-md flex items-center justify-center gap-2 transition active:scale-[0.99]"
+                    >
+                      {isSavingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                      <span>Save Settings</span>
+                    </button>
+                  </form>
+
+                  <form
+                    onSubmit={handleUpdateOwnerPin}
+                    className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5"
                   >
-                    {isSavingSettings ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                    <span>Save Settings</span>
-                  </button>
-                </form>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-purple-700" /> Change Login PIN (6 Digits)
+                      </span>
+                      <span className="text-[10px] text-purple-700 font-semibold">Security</span>
+                    </div>
+
+                    {pinMessage && (
+                      <div
+                        className={`p-2 rounded-xl text-[11px] font-semibold ${
+                          pinMessage.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                        }`}
+                      >
+                        {pinMessage.text}
+                      </div>
+                    )}
+
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Enter New 6-Digit PIN"
+                      value={newPin}
+                      onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:border-purple-600"
+                      required
+                    />
+
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Confirm New 6-Digit PIN"
+                      value={confirmPin}
+                      onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ''))}
+                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:border-purple-600"
+                      required
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={isUpdatingPin}
+                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white rounded-xl font-bold flex items-center justify-center gap-1.5 transition"
+                    >
+                      {isUpdatingPin && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{isUpdatingPin ? 'Updating PIN...' : 'Update Login PIN'}</span>
+                    </button>
+                  </form>
+                </div>
               )}
 
               {/* 6. STUDENT 360° DIRECTORY -> Redirects to Dedicated Full-Screen Page */}
